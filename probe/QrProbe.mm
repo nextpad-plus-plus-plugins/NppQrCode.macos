@@ -62,16 +62,27 @@ static NSImageView *findImageView(NSView *root) {
 static BOOL clickPluginMenu(NSString *pluginName, NSString *itemTitle) {
     NSMenu *main = NSApp.mainMenu;
     for (NSMenuItem *top in main.itemArray) {
-        if (![top.title isEqualToString:@"Plugins"]) continue;
+        // Match the item title OR its submenu title (they can differ)
+        if (!([top.title isEqualToString:@"Plugins"] || [top.submenu.title isEqualToString:@"Plugins"]))
+            continue;
+        fprintf(g_log, "  walk: Plugins top found (%zu entries)\n", (size_t)top.submenu.itemArray.count);
         for (NSMenuItem *p in top.submenu.itemArray) {
             if (![p.title isEqualToString:pluginName]) continue;
+            fprintf(g_log, "  walk: %s submenu found (%zu entries)\n", pluginName.UTF8String, (size_t)p.submenu.itemArray.count);
             for (NSMenuItem *cmd in p.submenu.itemArray) {
                 if ([cmd.title isEqualToString:itemTitle]) {
-                    return [NSApp sendAction:cmd.action to:cmd.target from:cmd];
+                    const BOOL sent = [NSApp sendAction:cmd.action to:cmd.target from:cmd];
+                    fprintf(g_log, "  walk: item found, action=%s target=%s sent=%d\n",
+                            cmd.action ? sel_getName(cmd.action) : "(nil)",
+                            cmd.target ? [[cmd.target description] UTF8String] : "(nil)", sent);
+                    fflush(g_log);
+                    return sent;
                 }
             }
+            fprintf(g_log, "  walk: item '%s' NOT in submenu\n", itemTitle.UTF8String);
         }
     }
+    fflush(g_log);
     return NO;
 }
 
@@ -143,7 +154,9 @@ NPP_EXPORT FuncItem *getFuncsArray(int *count) {
 }
 NPP_EXPORT void beNotified(SCNotification *n) {
     if (n && n->nmhdr.code == NPPN_READY) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)),
+        // 6 s: with a full plugin set installed the Plugins menu is built
+        // noticeably after NPPN_READY (READY fires before TBMODIFICATION).
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(6.0 * NSEC_PER_SEC)),
                        dispatch_get_main_queue(), ^{ runStep(0); });
     }
 }
